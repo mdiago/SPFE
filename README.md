@@ -3,7 +3,7 @@
 Implementación de código abierto para la integración con la **Solución Pública de Facturación Electrónica (SPFE)** de la Agencia Estatal de Administración Tributaria (AEAT).
 
 > [!NOTE]
-> Proyecto en fase inicial. Todavía no hay código publicado.
+> Proyecto en fase inicial. Se incluye el núcleo de integración REST con Kivu y la serialización JSON. La generación UBL y la comunicación directa con la AEAT están pendientes.
 
 ## ¿Qué es la SPFE?
 
@@ -14,6 +14,48 @@ Las facturas se representan en **UBL**. Las validaciones de la SPFE comprenden l
 ## Objetivo
 
 Facilitar a los sistemas de facturación la comunicación con los servicios web de la SPFE: remisión, anulación, consulta y descarga de facturas, y suministro de sus estados.
+
+## Integración REST con Kivu
+
+La biblioteca distingue el API REST propio de Irene Solutions de los servicios SOAP de la AEAT. El cliente REST utiliza el contrato existente de Kivu: POST con JSON UTF-8 en bruto, contenido `application/x-www-form-urlencoded`, y los campos `ServiceKey` y `TransactionID`.
+
+```csharp
+using SPFE.Business.Invoice;
+using SPFE.Config;
+using SPFE.Net.Rest;
+using System;
+
+Settings.Current.Api = new Api()
+{
+    EndPointCreate = "https://example.invalid/Kivu/Taxes/SPFE/Invoices/Create",
+    ServiceKey = Environment.GetEnvironmentVariable("SPFE_SERVICE_KEY")
+};
+
+var invoice = new Invoice("2026/001", new DateTime(2026, 12, 24), "B12345678")
+{
+    SellerName = "Empresa de ejemplo",
+    BuyerID = "B87654321",
+    CurrencyID = "EUR"
+};
+
+// Cuando el backend esté disponible y se hayan configurado sus URLs reales:
+// dynamic response = ApiClient.Create(invoice);
+```
+
+Los endpoints son configurables y no apuntan a ningún servicio real por defecto. Los métodos de consulta, descarga, estados y validación son puntos de entrada del cliente, pendientes de acordar sus contratos de negocio con el backend. No realizan operaciones contra la AEAT. Las claves no deben guardarse en el repositorio. El cliente exige HTTPS, no sigue redirecciones ni reintenta automáticamente las operaciones.
+
+El serializador mantiene los nombres de Kivu mediante `JsonAttribute` y omite propiedades nulas. Las cantidades cero y los booleanos falsos se conservan salvo exclusión explícita con `ExcludeOnDefault`. Las fechas conservan el formato histórico de Kivu (fecha y hora representadas como se informan, con sufijo Z, sin conversión de zona horaria); las respuestas dinámicas mantienen las fechas como cadenas y la conversión tipada recupera DateTime. Los binarios se representan en Base64. Los errores HTTP se exponen mediante `ApiException`; su cuerpo de respuesta puede contener datos confidenciales.
+
+### Compilación y pruebas
+
+La solución comparte los fuentes de `NetCore/Src` con los proyectos .NET Framework 4.6.1, 4.7.2 y 4.8. El proyecto moderno utiliza .NET 8. Para .NET Framework deben estar disponibles TLS 1.2 y los certificados de confianza del sistema operativo.
+
+```shell
+dotnet build SPFE.sln
+dotnet test Test/SPFE.Test.csproj
+```
+
+Las pruebas REST usan un transporte simulado y no necesitan credenciales ni un servidor en funcionamiento.
 
 ## Servicios web de la SPFE
 

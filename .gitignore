@@ -1,0 +1,9 @@
+**/bin/
+**/obj/
+.vs/
+TestResults/
+*.user
+*.suo
+Settings.xml
+*.pfx
+*.p12
