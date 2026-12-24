@@ -51,6 +51,7 @@ using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml.Serialization;
 
 namespace SPFE.Test
 {
@@ -84,6 +85,46 @@ namespace SPFE.Test
             /// <summary>Propiedad excluida.</summary>
             [Json(JsonIgnore = true)]
             public List<string> Secret { get; set; }
+
+        }
+
+        /// <summary>
+        /// Objeto para comprobar los tipos numéricos y las opciones de serialización.
+        /// </summary>
+        public class NumericSample : JsonSerializable
+        {
+
+            /// <summary>Importe decimal de máxima precisión.</summary>
+            public decimal Amount { get; set; }
+
+            /// <summary>Número entero sin signo.</summary>
+            public ulong Number { get; set; }
+
+            /// <summary>Valor omitido si es el predeterminado.</summary>
+            [Json(ExcludeOnDefault = true)]
+            public int Optional { get; set; }
+
+            /// <summary>Valor nullable informado explícitamente.</summary>
+            [Json(ExcludeOnDefault = true)]
+            public int? Explicit { get; set; }
+
+            /// <summary>Enumeración con código XML.</summary>
+            public SampleCode Code { get; set; }
+
+            /// <summary>Valores de un diccionario.</summary>
+            public Dictionary<string, decimal> Values { get; set; }
+
+        }
+
+        /// <summary>
+        /// Códigos de ejemplo.
+        /// </summary>
+        public enum SampleCode
+        {
+
+            /// <summary>Código de ejemplo.</summary>
+            [XmlEnum("01")]
+            First
 
         }
 
@@ -170,6 +211,92 @@ namespace SPFE.Test
             Assert.AreEqual(125m, (decimal)result.amount);
             Assert.AreEqual(0, ((IDictionary<string, object>)result.empty).Count);
             Assert.AreEqual(3, ((List<object>)result.list).Count);
+
+        }
+
+        /// <summary>
+        /// Comprueba precisión decimal, enteros, valores predeterminados y enumeraciones.
+        /// </summary>
+        [TestMethod]
+        public void Json_PreservesNumericPrecisionAndAttributes()
+        {
+
+            var input = new NumericSample()
+            {
+                Amount = 12345678901234567890.12345678m,
+                Number = ulong.MaxValue,
+                Explicit = 0,
+                Values = new Dictionary<string, decimal> { { "a\"b", 1.20m } }
+            };
+
+            var json = input.ToJson();
+            StringAssert.Contains(json, "\"Amount\":12345678901234567890.12345678");
+            StringAssert.Contains(json, "\"Number\":18446744073709551615");
+            StringAssert.Contains(json, "\"Explicit\":0");
+            StringAssert.Contains(json, "\"Code\":\"01\"");
+            Assert.IsFalse(json.Contains("\"Optional\""));
+
+            var result = new JsonParser(json).GetResult<NumericSample>();
+            Assert.AreEqual(input.Amount, result.Amount);
+            Assert.AreEqual(input.Number, result.Number);
+            Assert.AreEqual(input.Explicit, result.Explicit);
+            Assert.AreEqual(input.Code, result.Code);
+            Assert.AreEqual(1.20m, result.Values["a\"b"]);
+
+        }
+
+        /// <summary>
+        /// Comprueba espacios, escapes, Unicode y valores raíz.
+        /// </summary>
+        [TestMethod]
+        public void Json_ParsesEscapesAndRootValues()
+        {
+
+            Assert.AreEqual("C:\\", new JsonParser("\"C:\\\\\"").GetResult<string>());
+            Assert.AreEqual("A\n\t\r\b\f/\"\\ñ😀",
+                new JsonParser("\"A\\n\\t\\r\\b\\f\\/\\\"\\\\\\u00f1\\uD83D\\uDE00\"").GetResult<string>());
+            Assert.AreEqual(-125m, new JsonParser(" \r\n -1.25e+2 \t").GetResult<decimal>());
+            Assert.IsNull(new JsonParser("null").GetResult<object>());
+            CollectionAssert.AreEqual(new[] { 1, 2 }, new JsonParser("[1, 2]").GetResult<int[]>());
+            Assert.AreEqual("2026-12-24T00:00:00Z",
+                new JsonParser("\"2026-12-24T00:00:00Z\"").GetResult<string>());
+
+        }
+
+        /// <summary>
+        /// Comprueba el rechazo de documentos JSON mal formados.
+        /// </summary>
+        [TestMethod]
+        public void Json_RejectsMalformedDocuments()
+        {
+
+            var invalid = new[]
+            {
+                "", "{", "[", "true false", "01", "1.", "1e", "tru", "falsE",
+                "{\"a\":1,}", "[1,]", "{\"a\":1 \"b\":2}", "{\"a\":1,\"a\":2}",
+                "{\"a\":}", "\"unterminated", "\"\\q\"", "\"\\u12\"",
+                "\"a\nb\"", new string('[', 66) + new string(']', 66)
+            };
+
+            foreach (var json in invalid)
+                Assert.ThrowsException<FormatException>(() => new JsonParser(json), json);
+
+        }
+
+        /// <summary>
+        /// Comprueba el rechazo de números no finitos y referencias circulares.
+        /// </summary>
+        [TestMethod]
+        public void Json_RejectsInvalidValues()
+        {
+
+            var filter = new Filter { Value = double.NaN };
+            Assert.ThrowsException<InvalidOperationException>(() => filter.ToJson());
+
+            var values = new List<object>();
+            values.Add(values);
+            filter.Value = values;
+            Assert.ThrowsException<InvalidOperationException>(() => filter.ToJson());
 
         }
 

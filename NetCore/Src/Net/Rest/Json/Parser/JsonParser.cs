@@ -40,15 +40,11 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Dynamic;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.Serialization.Json;
-using System.Text;
-using System.Xml;
-using System.Xml.Linq;
 using System.Xml.Serialization;
+using SPFE.Net.Rest.Json.Parser.Lexer;
 
 namespace SPFE.Net.Rest.Json.Parser
 {
@@ -80,59 +76,15 @@ namespace SPFE.Net.Rest.Json.Parser
             if (jsonText == null)
                 throw new ArgumentNullException(nameof(jsonText));
 
-            var quotas = new XmlDictionaryReaderQuotas()
-            {
-                MaxDepth = 64,
-                MaxStringContentLength = int.MaxValue,
-                MaxArrayLength = int.MaxValue
-            };
-
-            using (var reader = JsonReaderWriterFactory.CreateJsonReader(
-                Encoding.UTF8.GetBytes(jsonText), quotas))
-                _Result = ReadValue(XElement.Load(reader));
+            var reader = new JsonParserReader(new JsonLexer(jsonText));
+            reader.Read();
+            _Result = reader.GetResult();
 
         }
 
         #endregion
 
         #region Métodos Privados Estáticos
-
-        /// <summary>
-        /// Convierte un nodo de la representación XML interna de JSON.
-        /// </summary>
-        /// <param name="element">Nodo a convertir.</param>
-        /// <returns>Valor deserializado.</returns>
-        private static object ReadValue(XElement element)
-        {
-
-            switch ((string)element.Attribute("type"))
-            {
-
-                case "object":
-                    IDictionary<string, object> result = new ExpandoObject();
-
-                    foreach (var child in element.Elements())
-                        result.Add((string)child.Attribute("item") ?? child.Name.LocalName, ReadValue(child));
-
-                    return result;
-
-                case "array":
-                    return element.Elements().Select(ReadValue).ToList();
-                case "null":
-                    return null;
-                case "boolean":
-                    return bool.Parse(element.Value);
-                case "number":
-                    return decimal.Parse(element.Value, NumberStyles.Float, CultureInfo.InvariantCulture);
-                case "string":
-                case null:
-                    return element.Value;
-                default:
-                    throw new FormatException("Tipo JSON desconocido.");
-
-            }
-
-        }
 
         /// <summary>
         /// Devuelve el nombre JSON asociado a una propiedad.
@@ -194,10 +146,12 @@ namespace SPFE.Net.Rest.Json.Parser
             }
 
             var list = value as IList;
-            if (list != null && (type.IsArray || typeof(IList).IsAssignableFrom(type)))
+            if (list != null && (type.IsArray || typeof(IList).IsAssignableFrom(type) ||
+                (type.IsInterface && type.IsGenericType && type.IsAssignableFrom(typeof(List<>).MakeGenericType(type.GetGenericArguments()[0])))))
             {
 
-                var itemType = type.IsArray ? type.GetElementType() : type.GetGenericArguments()[0];
+                var itemType = type.IsArray ? type.GetElementType() :
+                    (type.IsGenericType ? type.GetGenericArguments()[0] : typeof(object));
                 if (type.IsArray)
                 {
 
@@ -209,7 +163,7 @@ namespace SPFE.Net.Rest.Json.Parser
 
                 }
 
-                var target = (IList)Activator.CreateInstance(type);
+                var target = (IList)Activator.CreateInstance(type.IsInterface ? typeof(List<>).MakeGenericType(itemType) : type);
                 foreach (var item in list)
                     target.Add(ConvertValue(item, itemType));
 
@@ -218,6 +172,27 @@ namespace SPFE.Net.Rest.Json.Parser
             }
 
             var fields = value as IDictionary<string, object>;
+            if (fields != null && type.IsGenericType && type.GetGenericArguments().Length == 2 &&
+                type.GetGenericArguments()[0] == typeof(string))
+            {
+
+                var valueType = type.GetGenericArguments()[1];
+                var dictionaryType = typeof(Dictionary<,>).MakeGenericType(typeof(string), valueType);
+
+                if (type.IsAssignableFrom(dictionaryType))
+                {
+
+                    var target = (IDictionary)Activator.CreateInstance(dictionaryType);
+
+                    foreach (var field in fields)
+                        target.Add(field.Key, ConvertValue(field.Value, valueType));
+
+                    return target;
+
+                }
+
+            }
+
             if (fields != null && typeof(JsonSerializable).IsAssignableFrom(type))
             {
 
