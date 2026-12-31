@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Datos ficticios: sólo serialización/firma local. Reemplazar por datos autorizados antes de activar LiveTest. -->
+<TestInvoice LiveTest="false">
+  <Number>TEST-UBL-LOCAL-001</Number>
+  <IssueDate>2026-12-31</IssueDate>
+  <DueDate>2027-01-31</DueDate>
+  <Seller>
+    <Nif>B12345678</Nif><Name>EMISOR FICTICIO PARA PRUEBA LOCAL</Name>
+    <Address>Calle de prueba 1</Address><City>Madrid</City><PostalCode>28001</PostalCode><Region>MADRID</Region><Country>ES</Country>
+  </Seller>
+  <Buyer>
+    <Nif>B87654321</Nif><Name>DESTINATARIO FICTICIO PARA PRUEBA LOCAL</Name>
+    <Address>Calle de prueba 2</Address><City>Madrid</City><PostalCode>28002</PostalCode><Region>MADRID</Region><Country>ES</Country>
+  </Buyer>
+  <Description>Prueba de integración SPFE</Description>
+  <Quantity>1</Quantity><UnitPrice>1.00</UnitPrice><VatRate>21</VatRate>
+  <!-- 10 efectivo; 30 transferencia (requiere además <Iban> sin espacios). -->
+  <PaymentMeansCode>10</PaymentMeansCode>
+</TestInvoice>

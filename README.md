@@ -3,7 +3,7 @@
 Implementación de código abierto para la integración con la **Solución Pública de Facturación Electrónica (SPFE)** de la Agencia Estatal de Administración Tributaria (AEAT).
 
 > [!NOTE]
-> Proyecto en fase inicial. Se incluye el núcleo de integración REST con Kivu y la serialización JSON. La generación UBL y la comunicación directa con la AEAT están pendientes.
+> Proyecto en fase inicial. Incluye integración REST con Kivu, serialización JSON propia y un perfil inicial UBL 2.5 con firma XMLDSig y cliente de validación/envío a preproducción AEAT. El perfil UBL implementado se limita a facturas ordinarias nacionales en EUR con IVA general. La aceptación real en la AEAT debe comprobarse con una prueba de integración y su acuse.
 
 ## ¿Qué es la SPFE?
 
@@ -57,13 +57,23 @@ dotnet build SPFE.sln
 dotnet test Test/SPFE.Test.csproj
 ```
 
-Las pruebas REST usan un transporte simulado y no necesitan credenciales ni un servidor en funcionamiento.
+Las pruebas REST y AEAT usan transportes simulados y no necesitan credenciales ni servidores. Las pruebas UBL validan contra los XSD normativos de OASIS UBL 2.5 incluidos en `Test/Fixtures/Ubl25`; las de firma emplean un certificado temporal. La validación XSD no sustituye las reglas semánticas de la AEAT.
+
+## UBL, firma y preproducción AEAT
+
+La guía de uso, alcance, firma, resultados y ejecución está en [Examples/SPFE.Preproduction/README.md](Examples/SPFE.Preproduction/README.md).
+
+- `UblInvoiceSerializer.Serialize(invoice, options)` genera un `XmlDocument` UBL 2.5 a partir de las líneas de la factura, sin modificar el contrato JSON ni los totales del objeto original.
+- `UblDocumentSigner.Sign(document, certificate)` firma una copia con XMLDSig enveloped RSA-SHA256 dentro de la extensión UBL. `Verify` comprueba la integridad y correspondencia con el certificado esperado; no valida confianza PKI, revocación ni sellos de tiempo. No es una implementación XAdES.
+- `AeatTestClient.ValidateAsync` valida una factura mediante SOAP 1.2. `SendAsync` envía una factura por petición mediante SOAP 1.2, ebMS 3.0 y MIME. Los destinos están fijados a preproducción y no hay reintentos automáticos ni redirecciones.
+
+En .NET 8 se utiliza `System.Security.Cryptography.Xml` 8.0.5. Los proyectos .NET Framework utilizan los componentes del sistema; para firma RSA-SHA256 se requiere un runtime con soporte para ese algoritmo en `SignedXml` (recomendado .NET Framework 4.8 actualizado). El destino net461 utiliza `WebRequestHandler` y requiere que el host habilite TLS 1.2 mediante la configuración del runtime/sistema; la biblioteca no modifica las opciones TLS globales. La compilación de un destino no acredita su ejecución en un runtime antiguo.
 
 ## Servicios web de la SPFE
 
 | Servicio | Estado en este repositorio |
 | --- | --- |
-| Remisión de factura electrónica | Pendiente |
+| Remisión de factura electrónica | Cliente PRE implementado, una factura por petición; aceptación real pendiente de prueba con certificado |
 | Anulación de factura electrónica | Pendiente |
 | Consulta de facturas y estados por identificador | Pendiente |
 | Consulta de facturas y estados por filtro | Pendiente |
@@ -71,7 +81,7 @@ Las pruebas REST usan un transporte simulado y no necesitan credenciales ni un s
 | Descarga de factura por localizador | Pendiente |
 | Suministro de estados por el destinatario | Pendiente |
 | Suministro de estados por el emisor | Pendiente |
-| Validación de factura electrónica (solo en preproducción) | Pendiente |
+| Validación de factura electrónica (solo en preproducción) | Cliente PRE implementado; validación real pendiente de prueba con certificado |
 
 ## Calendario de aplicación
 
