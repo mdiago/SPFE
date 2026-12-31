@@ -3,7 +3,7 @@
 Implementación de código abierto para la integración con la **Solución Pública de Facturación Electrónica (SPFE)** de la Agencia Estatal de Administración Tributaria (AEAT).
 
 > [!NOTE]
-> Proyecto en fase inicial. Incluye integración REST con Kivu, serialización JSON propia y un perfil inicial UBL 2.5 con firma XMLDSig y cliente de validación/envío a preproducción AEAT. El perfil UBL implementado se limita a facturas ordinarias nacionales en EUR con IVA general. La aceptación real en la AEAT debe comprobarse con una prueba de integración y su acuse.
+> Proyecto en fase inicial. Incluye integración REST con Kivu, serialización JSON propia y un perfil inicial UBL 2.5 con firma XMLDSig y cliente de validación/envío a preproducción AEAT. El perfil UBL implementado se limita a facturas ordinarias nacionales en EUR con IVA general. El 31/12/2026 la AEAT validó y aceptó en preproducción una factura generada, firmada y enviada con esta biblioteca.
 
 ## ¿Qué es la SPFE?
 
@@ -14,6 +14,191 @@ Las facturas se representan en **UBL**. Las validaciones de la SPFE comprenden l
 ## Objetivo
 
 Facilitar a los sistemas de facturación la comunicación con los servicios web de la SPFE: remisión, anulación, consulta y descarga de facturas, y suministro de sus estados.
+
+## Quickstart: envío de una factura a la AEAT en el entorno de pruebas
+
+El siguiente ejemplo crea una factura, la convierte a UBL 2.5, la firma, la valida y la envía al entorno de preproducción de la AEAT. `AeatTestClient` sólo se conecta a preproducción. Para profundizar más, consulte la [wiki del proyecto](https://github.com/mdiago/SPFE/wiki).
+
+> [!IMPORTANT]
+> Se necesita un certificado electrónico vigente, con clave privada, que autorice a actuar en nombre del emisor. Sustituya los datos del ejemplo por los suyos: la AEAT comprueba los NIF, y el número de factura debe ser nuevo en cada prueba.
+
+Para utilizar la biblioteca, añada a su solución una referencia al proyecto `SPFE` correspondiente a su versión de .NET. Las llamadas con `await` deben estar dentro de un método `async`.
+
+### C#
+```C#
+using SPFE.Business.Invoice;
+using SPFE.Net.Aeat;
+using SPFE.Security;
+using SPFE.Ubl;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Security.Cryptography.X509Certificates;
+
+// Creamos una instancia de la clase factura
+var invoice = new Invoice("GIT-EJ-0001", new DateTime(2026, 12, 31), "B72877814")
+{
+    InvoiceType = "380", // Factura ordinaria
+    CurrencyID = "EUR",
+    SellerName = "WEFINZ GANDIA SL",
+    BuyerID = "B44531218",
+    BuyerName = "WEFINZ SOLUTIONS SL",
+    DueDate = new DateTime(2027, 1, 31),
+    Text = "PRESTACION SERVICIOS DESARROLLO SOFTWARE",
+    InvoiceLines = new List<InvoiceLine>()
+    {
+        new InvoiceLine()
+        {
+            ItemPosition = 1,
+            ItemName = "Servicios de desarrollo de software",
+            Quantity = 1,
+            UnitOfMeasure = "C62", // Unidad
+            NetPrice = 100,
+            NetAmount = 100,
+            TaxesOutputRate = 21
+        }
+    }
+};
+
+// Datos que necesita el formato UBL: domicilios y medio de pago
+var options = new UblInvoiceOptions()
+{
+    Seller = new Party()
+    {
+        Address = "Calle de ejemplo 1",
+        City = "Gandia",
+        PostalCode = "46701",
+        Region = "VALENCIA",
+        CountryID = "ES"
+    },
+    Buyer = new Party()
+    {
+        Address = "Calle de ejemplo 2",
+        City = "Burriana",
+        PostalCode = "12530",
+        Region = "CASTELLÓN",
+        CountryID = "ES"
+    },
+    PaymentMeansCode = "30",          // Transferencia
+    Iban = "ES9121000418450200051332" // IBAN del emisor, sin espacios
+};
+
+// Generamos el documento UBL 2.5
+var xml = UblInvoiceSerializer.Serialize(invoice, options);
+
+// Cargamos el certificado del almacén de Windows por su huella
+using (var certificate = CertificateStore.Find("HUELLA_DEL_CERTIFICADO", StoreLocation.CurrentUser))
+{
+    // Firmamos la factura
+    var signed = UblDocumentSigner.Sign(xml, certificate);
+
+    using (var client = new AeatTestClient(certificate))
+    {
+        // Validamos la factura: esta operación no la registra
+        var response = await client.ValidateAsync(signed);
+
+        // Enviamos sólo si la validación es correcta
+        if (response.Accepted)
+            response = await client.SendAsync(signed, invoice.SellerID);
+
+        // Consultamos el resultado
+        Debug.Print($"Respuesta de la AEAT: {response.ResponseCode} {response.Description} {response.Fault}");
+        Debug.Print($"Acuse: {response.ReceiptId}");
+
+        // Detalle de la factura: localizador si se ha enviado, o errores
+        foreach (var result in response.Invoices)
+            Debug.Print($"{result.InvoiceId}: {result.Code} {result.Description} {result.Locator}");
+    }
+}
+```
+
+### VB
+```VB
+Imports SPFE.Business.Invoice
+Imports SPFE.Net.Aeat
+Imports SPFE.Security
+Imports SPFE.Ubl
+Imports System
+Imports System.Collections.Generic
+Imports System.Diagnostics
+Imports System.Security.Cryptography.X509Certificates
+
+' Creamos una instancia de la clase factura
+Dim invoice = New Invoice("GIT-EJ-0001", New DateTime(2026, 12, 31), "B72877814") With {
+    .InvoiceType = "380",
+    .CurrencyID = "EUR",
+    .SellerName = "WEFINZ GANDIA SL",
+    .BuyerID = "B44531218",
+    .BuyerName = "WEFINZ SOLUTIONS SL",
+    .DueDate = New DateTime(2027, 1, 31),
+    .Text = "PRESTACION SERVICIOS DESARROLLO SOFTWARE",
+    .InvoiceLines = New List(Of InvoiceLine) From {
+        New InvoiceLine() With {
+            .ItemPosition = 1,
+            .ItemName = "Servicios de desarrollo de software",
+            .Quantity = 1,
+            .UnitOfMeasure = "C62",
+            .NetPrice = 100,
+            .NetAmount = 100,
+            .TaxesOutputRate = 21
+        }
+    }
+}
+
+' Datos que necesita el formato UBL: domicilios y medio de pago (30, transferencia)
+Dim options = New UblInvoiceOptions() With {
+    .Seller = New Party() With {
+        .Address = "Calle de ejemplo 1",
+        .City = "Gandia",
+        .PostalCode = "46701",
+        .Region = "VALENCIA",
+        .CountryID = "ES"
+    },
+    .Buyer = New Party() With {
+        .Address = "Calle de ejemplo 2",
+        .City = "Burriana",
+        .PostalCode = "12530",
+        .Region = "CASTELLÓN",
+        .CountryID = "ES"
+    },
+    .PaymentMeansCode = "30",
+    .Iban = "ES9121000418450200051332"
+}
+
+' Generamos el documento UBL 2.5
+Dim xml = UblInvoiceSerializer.Serialize(invoice, options)
+
+' Cargamos el certificado del almacén de Windows por su huella
+Using certificate = CertificateStore.Find("HUELLA_DEL_CERTIFICADO", StoreLocation.CurrentUser)
+
+    ' Firmamos la factura
+    Dim signed = UblDocumentSigner.Sign(xml, certificate)
+
+    Using client = New AeatTestClient(certificate)
+
+        ' Validamos la factura: esta operación no la registra
+        Dim response = Await client.ValidateAsync(signed)
+
+        ' Enviamos sólo si la validación es correcta
+        If response.Accepted Then response = Await client.SendAsync(signed, invoice.SellerID)
+
+        ' Consultamos el resultado
+        Debug.Print($"Respuesta de la AEAT: {response.ResponseCode} {response.Description} {response.Fault}")
+        Debug.Print($"Acuse: {response.ReceiptId}")
+
+        ' Detalle de la factura: localizador si se ha enviado, o errores
+        For Each result In response.Invoices
+            Debug.Print($"{result.InvoiceId}: {result.Code} {result.Description} {result.Locator}")
+        Next
+
+    End Using
+
+End Using
+```
+
+`Accepted` sólo es `true` cuando la AEAT acepta la factura; una respuesta HTTP 200 no es suficiente. No hay reintentos automáticos: si se corta la conexión durante `SendAsync`, compruebe el estado de la factura en la AEAT antes de repetir el envío.
+
+También puede hacer la prueba sin escribir código con el [ejecutable de ejemplo](Examples/SPFE.Preproduction/README.md).
 
 ## Integración REST con Kivu
 
@@ -73,7 +258,7 @@ En .NET 8 se utiliza `System.Security.Cryptography.Xml` 8.0.5. Los proyectos .NE
 
 | Servicio | Estado en este repositorio |
 | --- | --- |
-| Remisión de factura electrónica | Cliente PRE implementado, una factura por petición; aceptación real pendiente de prueba con certificado |
+| Remisión de factura electrónica | Cliente PRE implementado, una factura por petición; envío aceptado en preproducción |
 | Anulación de factura electrónica | Pendiente |
 | Consulta de facturas y estados por identificador | Pendiente |
 | Consulta de facturas y estados por filtro | Pendiente |
@@ -81,7 +266,7 @@ En .NET 8 se utiliza `System.Security.Cryptography.Xml` 8.0.5. Los proyectos .NE
 | Descarga de factura por localizador | Pendiente |
 | Suministro de estados por el destinatario | Pendiente |
 | Suministro de estados por el emisor | Pendiente |
-| Validación de factura electrónica (solo en preproducción) | Cliente PRE implementado; validación real pendiente de prueba con certificado |
+| Validación de factura electrónica (solo en preproducción) | Cliente PRE implementado; validación aceptada en preproducción |
 
 ## Calendario de aplicación
 
