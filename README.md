@@ -24,6 +24,10 @@ El siguiente ejemplo crea una factura, la convierte a UBL 2.5, la firma, la vali
 
 Para utilizar la biblioteca, añada a su solución una referencia al proyecto `SPFE` correspondiente a su versión de .NET. Las llamadas con `await` deben estar dentro de un método `async`.
 
+Los datos del vendedor y comprador se incluyen en `Invoice.Parties`, con `PartyRole = "SL"` y `PartyRole = "BY"`. El pago se informa en `Invoice.Installments`: `PaymentMeans = "04"` indica transferencia y se convierte al código UBL `30`; `BankAccountType = "IBAN"` y `BankAccount` identifican la cuenta del beneficiario. El IBAN incluido es de ejemplo y debe sustituirse antes de enviar.
+
+El constructor de `Invoice` conserva el NIF del vendedor. Las demás identidades se obtienen de `Parties`, y la fecha de vencimiento se toma de `Installments`. Se admite un único vencimiento, cuyo importe debe coincidir con el total (121 EUR en el ejemplo). Si esos datos también se informan en la cabecera, deben coincidir. No se necesita `UblInvoiceOptions` ni se modifica el objeto original.
+
 ### C#
 ```C#
 using SPFE.Business.Invoice;
@@ -36,55 +40,65 @@ using System.Diagnostics;
 using System.Security.Cryptography.X509Certificates;
 
 // Creamos una instancia de la clase factura
-var invoice = new Invoice("GIT-EJ-0001", new DateTime(2026, 12, 31), "B72877814")
+var invoice = new Invoice("GIT-EJ-0001", new DateTime(2027, 1, 2), "B44531218")
 {
-    InvoiceType = "380", // Factura ordinaria
     CurrencyID = "EUR",
-    SellerName = "WEFINZ GANDIA SL",
-    BuyerID = "B44531218",
-    BuyerName = "WEFINZ SOLUTIONS SL",
-    DueDate = new DateTime(2027, 1, 31),
-    Text = "PRESTACION SERVICIOS DESARROLLO SOFTWARE",
+    InvoiceType = "380",
+    Parties = new List<Party>()
+    {
+        new Party()
+        {
+            PartyRole = "SL",
+            PartyType = "J",
+            TaxID = "B44531218",
+            PartyName = "WEFINZ SOLUTIONS SL",
+            Address = "AV CAMINO DE ONDA, 25",
+            PostalCode = "12530",
+            City = "BURRIANA",
+            Region = "CASTELLÓN",
+            CountryID = "ES"
+        },
+        new Party()
+        {
+            PartyRole = "BY",
+            PartyType = "J",
+            TaxID = "B72877814",
+            PartyName = "WEFINZ GANDIA SL",
+            Address = "AV CAMINO DE ONDA, 25",
+            PostalCode = "12530",
+            City = "BURRIANA",
+            Region = "CASTELLÓN",
+            CountryID = "ES"
+        }
+    },
     InvoiceLines = new List<InvoiceLine>()
     {
         new InvoiceLine()
         {
             ItemPosition = 1,
             ItemName = "Servicios de desarrollo de software",
+            UnitOfMeasure = "C62",
             Quantity = 1,
-            UnitOfMeasure = "C62", // Unidad
             NetPrice = 100,
             NetAmount = 100,
             TaxesOutputRate = 21
         }
+    },
+    Installments = new List<Installment>()
+    {
+        new Installment()
+        {
+            DueDate = new DateTime(2027, 2, 1),
+            Amount = 121m,
+            PaymentMeans = "04", // Transferencia en el modelo de negocio; UBL utiliza 30.
+            BankAccountType = "IBAN",
+            BankAccount = "ES9121000418450200051332" // Cuenta de ejemplo: sustituir antes de enviar.
+        }
     }
 };
 
-// Datos que necesita el formato UBL: domicilios y medio de pago
-var options = new UblInvoiceOptions()
-{
-    Seller = new Party()
-    {
-        Address = "Calle de ejemplo 1",
-        City = "Gandia",
-        PostalCode = "46701",
-        Region = "VALENCIA",
-        CountryID = "ES"
-    },
-    Buyer = new Party()
-    {
-        Address = "Calle de ejemplo 2",
-        City = "Burriana",
-        PostalCode = "12530",
-        Region = "CASTELLÓN",
-        CountryID = "ES"
-    },
-    PaymentMeansCode = "30",          // Transferencia
-    Iban = "ES9121000418450200051332" // IBAN del emisor, sin espacios
-};
-
-// Generamos el documento UBL 2.5
-var xml = UblInvoiceSerializer.Serialize(invoice, options);
+// Generamos el documento UBL con los datos del objeto Invoice
+var xml = UblInvoiceSerializer.Serialize(invoice);
 
 // Cargamos el certificado del almacén de Windows por su huella
 using (var certificate = CertificateStore.Find("HUELLA_DEL_CERTIFICADO", StoreLocation.CurrentUser))
@@ -124,49 +138,59 @@ Imports System.Diagnostics
 Imports System.Security.Cryptography.X509Certificates
 
 ' Creamos una instancia de la clase factura
-Dim invoice = New Invoice("GIT-EJ-0001", New DateTime(2026, 12, 31), "B72877814") With {
-    .InvoiceType = "380",
+Dim invoice = New Invoice("GIT-EJ-0001", New DateTime(2027, 1, 2), "B44531218") With {
     .CurrencyID = "EUR",
-    .SellerName = "WEFINZ GANDIA SL",
-    .BuyerID = "B44531218",
-    .BuyerName = "WEFINZ SOLUTIONS SL",
-    .DueDate = New DateTime(2027, 1, 31),
-    .Text = "PRESTACION SERVICIOS DESARROLLO SOFTWARE",
+    .InvoiceType = "380",
+    .Parties = New List(Of Party) From {
+        New Party() With {
+            .PartyRole = "SL",
+            .PartyType = "J",
+            .TaxID = "B44531218",
+            .PartyName = "WEFINZ SOLUTIONS SL",
+            .Address = "AV CAMINO DE ONDA, 25",
+            .PostalCode = "12530",
+            .City = "BURRIANA",
+            .Region = "CASTELLÓN",
+            .CountryID = "ES"
+        },
+        New Party() With {
+            .PartyRole = "BY",
+            .PartyType = "J",
+            .TaxID = "B72877814",
+            .PartyName = "WEFINZ GANDIA SL",
+            .Address = "AV CAMINO DE ONDA, 25",
+            .PostalCode = "12530",
+            .City = "BURRIANA",
+            .Region = "CASTELLÓN",
+            .CountryID = "ES"
+        }
+    },
     .InvoiceLines = New List(Of InvoiceLine) From {
         New InvoiceLine() With {
             .ItemPosition = 1,
             .ItemName = "Servicios de desarrollo de software",
-            .Quantity = 1,
             .UnitOfMeasure = "C62",
+            .Quantity = 1,
             .NetPrice = 100,
             .NetAmount = 100,
             .TaxesOutputRate = 21
         }
+    },
+    .Installments = New List(Of Installment) From {
+        New Installment() With {
+            .DueDate = New DateTime(2027, 2, 1),
+            .Amount = 121D,
+            .PaymentMeans = "04",
+            .BankAccountType = "IBAN",
+            .BankAccount = "ES9121000418450200051332"
+        }
     }
 }
 
-' Datos que necesita el formato UBL: domicilios y medio de pago (30, transferencia)
-Dim options = New UblInvoiceOptions() With {
-    .Seller = New Party() With {
-        .Address = "Calle de ejemplo 1",
-        .City = "Gandia",
-        .PostalCode = "46701",
-        .Region = "VALENCIA",
-        .CountryID = "ES"
-    },
-    .Buyer = New Party() With {
-        .Address = "Calle de ejemplo 2",
-        .City = "Burriana",
-        .PostalCode = "12530",
-        .Region = "CASTELLÓN",
-        .CountryID = "ES"
-    },
-    .PaymentMeansCode = "30",
-    .Iban = "ES9121000418450200051332"
-}
-
-' Generamos el documento UBL 2.5
-Dim xml = UblInvoiceSerializer.Serialize(invoice, options)
+' PaymentMeans 04 representa transferencia en el modelo; se convierte al código UBL 30.
+' La cuenta es de ejemplo: sustituir por el IBAN autorizado del emisor antes de enviar.
+' Generamos el documento UBL con los datos del objeto Invoice.
+Dim xml = UblInvoiceSerializer.Serialize(invoice)
 
 ' Cargamos el certificado del almacén de Windows por su huella
 Using certificate = CertificateStore.Find("HUELLA_DEL_CERTIFICADO", StoreLocation.CurrentUser)
@@ -198,7 +222,7 @@ End Using
 
 `Accepted` sólo es `true` cuando la AEAT acepta la factura; una respuesta HTTP 200 no es suficiente. No hay reintentos automáticos: si se corta la conexión durante `SendAsync`, compruebe el estado de la factura en la AEAT antes de repetir el envío.
 
-También puede hacer la prueba sin escribir código con el [ejecutable de ejemplo](Examples/SPFE.Preproduction/README.md).
+También puede hacer la prueba sin escribir código con el [ejecutable de ejemplo](Examples/SPFE.InvoiceCollections/README.md).
 
 ## Integración REST con Kivu
 
@@ -246,9 +270,9 @@ Las pruebas REST y AEAT usan transportes simulados y no necesitan credenciales n
 
 ## UBL, firma y preproducción AEAT
 
-La guía de uso, alcance, firma, resultados y ejecución está en [Examples/SPFE.Preproduction/README.md](Examples/SPFE.Preproduction/README.md).
+La guía de uso, alcance, firma, resultados y ejecución está en [Examples/SPFE.InvoiceCollections/README.md](Examples/SPFE.InvoiceCollections/README.md).
 
-- `UblInvoiceSerializer.Serialize(invoice, options)` genera un `XmlDocument` UBL 2.5 a partir de las líneas de la factura, sin modificar el contrato JSON ni los totales del objeto original.
+- `UblInvoiceSerializer.Serialize(invoice)` toma los interlocutores de `Parties` y el pago de `Installments`, y genera un `XmlDocument` UBL 2.5 a partir de las líneas de la factura, sin modificar el contrato JSON ni los totales del objeto original.
 - `UblDocumentSigner.Sign(document, certificate)` firma una copia con XMLDSig enveloped RSA-SHA256 dentro de la extensión UBL. `Verify` comprueba la integridad y correspondencia con el certificado esperado; no valida confianza PKI, revocación ni sellos de tiempo. No es una implementación XAdES.
 - `AeatTestClient.ValidateAsync` valida una factura mediante SOAP 1.2. `SendAsync` envía una factura por petición mediante SOAP 1.2, ebMS 3.0 y MIME. Los destinos están fijados a preproducción y no hay reintentos automáticos ni redirecciones.
 
@@ -314,3 +338,4 @@ Distribuido bajo licencia [AGPL-3.0](LICENSE).
 ## Aviso
 
 Este proyecto es independiente y no está afiliado a la AEAT ni respaldado por ella. En caso de discrepancia prevalecen la normativa y la documentación oficial.
+
